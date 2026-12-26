@@ -6,6 +6,7 @@
 - [技術清單](#技術清單)
 - [專案架構](#專案架構)
 - [模組說明](#模組說明)
+- [遊戲後端架構](#遊戲後端架構)
 - [資料庫 ER 圖](#資料庫-er-圖)
 - [環境需求](#環境需求)
 - [快速開始](#快速開始)
@@ -82,9 +83,20 @@ LightMemory/
 | dashboard | 健康儀表板與認知趨勢 |
 | activities | 資訊加油站與活動推薦 |
 | social | 社群分享、留言與互動 |
-| assessments | AD-8 及其他認知評估 |
+| assessments | 已停用（原 AD-8 量表模型已移除，保留空 app 供 migration 使用） |
 | ai_service | OpenAI、Whisper、AI 分析服務 |
 | home | 首頁整合 API |
+| demo_tools | 複賽 demo 用：admin_demo 帳號與後台維護任務頁（`/admin/demo/`） |
+
+---
+
+## 遊戲後端架構
+
+`games/` App 底下每款遊戲（目前：market_route 菜市場找路、market_shopping 市場買菜、market_sort 整理菜籃遊戲）都共用同一套 session 儲存介面與 API 回傳格式，玩法可以各自不同。
+
+開發新遊戲、或想了解現有遊戲的架構設計，請參考：
+
+[`GAME_FRAMEWORK.md`](GAME_FRAMEWORK.md)
 
 ---
 
@@ -96,8 +108,6 @@ erDiagram
     USER ||--o{ FAMILYCONTACT : "有家屬聯絡人"
     USER ||--o{ DIARY : "撰寫"
     USER ||--o{ GAMERECORD : "遊玩"
-    USER ||--o{ AD8RECORD : "填寫"
-    USER ||--o{ HEALTHDASHBOARDRECORD : "擁有"
     USER ||--o{ ACTIVITYRECORD : "報名"
     USER ||--o{ POST : "發布"
 
@@ -163,25 +173,6 @@ erDiagram
         string difficulty
         datetime played_at
         date played_date
-    }
-
-    AD8RECORD {
-        int total_score
-        string result_description
-        datetime completed_at
-    }
-
-    HEALTHDASHBOARDRECORD {
-        decimal attention_score
-        decimal executive_function_score
-        decimal language_score
-        decimal working_memory_score
-        decimal math_score
-        decimal visual_spatial_score
-        int brain_age
-        string trend_alert_level
-        string report_type
-        datetime generated_at
     }
 
     HEALTHINFORMATION {
@@ -279,6 +270,21 @@ pip install -r requirements.txt
 
 並填入 PostgreSQL 與 Firebase 相關設定。
 
+安全相關設定（`DJANGO_DEBUG`、`DJANGO_SECRET_KEY`、CORS 等）也從 `.env` 讀取：
+
+| 變數 | 開發 | 正式環境 |
+|---|---|---|
+| `DJANGO_DEBUG` | 設 `True` | 不設或設 `False`（**沒設就是 `False`**） |
+| `DJANGO_SECRET_KEY` | 不用設（會用開發專用的備用金鑰） | **一定要設**，沒設服務會起不來；不能用 `django-insecure-` 開頭的金鑰 |
+| `DJANGO_ALLOWED_HOSTS`、`DJANGO_CSRF_TRUSTED_ORIGINS` | 不用設（有預設） | 以逗號分隔，填實際網域 |
+| `DJANGO_CORS_ALLOWED_ORIGINS` | 不用設（開發預設允許所有來源） | 填 Flutter Web 的網址；Flutter 手機 App 不受 CORS 影響 |
+
+產生 `DJANGO_SECRET_KEY`：
+
+```bash
+python -c "from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())"
+```
+
 > `.env` 不會上傳至 GitHub。
 
 ### 7. 建立資料庫
@@ -304,6 +310,16 @@ Firebase Storage 與 Service Account 設定方式請參考：
 ```bash
 python manage.py runserver
 ```
+
+### 10. （demo 用）建立展示帳號
+
+```bash
+python manage.py setup_admin_demo
+```
+
+建立（或重設密碼）`admin_demo`／`admin`（superuser，暱稱 demo）。用它登入後台，首頁的「維護任務」（`/admin/demo/`）可以一鍵產生展示資料：遊戲＋日記紀錄（儀表板、週報）、一篇已發佈到動態牆的日記（可選主題）、分享頁留言、點數與成就、點數更新至 500 點、分數極端值（選一款遊戲，儀表板會出現「建議多注意」的小提醒），或全部清除。每個按鈕只動 admin_demo 的資料，可以重複按。
+
+> ⚠️ 密碼很簡單又是 superuser，demo 結束後請到後台改密碼或停用帳號。
 
 ---
 
@@ -359,6 +375,7 @@ FIREBASE_STORAGE_BUCKET=lightmemory-sqlf.firebasestorage.app
 - [x] 首頁（home）API：`user_name`、`daily_tip`、`daily_suggestion`、`games[]`（詳見 [checklist.md](checklist.md)）
 - [x] 使用者註冊 API：`POST /api/users/register/`
 - [x] 使用者登入與 JWT 驗證：`POST /api/users/login/`（登入）、`POST /api/users/login/refresh/`（換發 access token）
+- [x] 首頁改版 API（詳見 [doc/home_revamp_api.md](doc/home_revamp_api.md)）：`GET/PATCH /api/users/me/`、忘記密碼 `password-reset/check/`／`password-reset/`、註冊改用暱稱、`GET /api/home/daily-tasks/`、通知全部已讀、統一錯誤格式
 - [x] 建立 Firebase Storage
 - [x] Django 串接 Firebase Admin SDK
 - [x] Firebase Storage Bucket 設定
@@ -368,9 +385,9 @@ FIREBASE_STORAGE_BUCKET=lightmemory-sqlf.firebasestorage.app
 
 ## 後續開發規劃
 
-- 首頁 API 剩餘欄位：`unread_notification_count`、`wall_posts[]`
+- 首頁 API 剩餘欄位：`unread_notification_count`（`wall_posts[]` 已於首頁改版刪除）
 - 首頁 4 支獨立 API 整合為一支 `GET /api/home`
-- home 系列 API 套用 JWT 驗證（`IsAuthenticated` + `request.user`，目前仍是 `AllowAny`）
+- home 系列 API 套用 JWT 驗證（`user`、`games` 已完成；`greet`、`daily_suggetion` 仍是 `AllowAny`）
 - 聲影日記 API
 - Firebase Storage 與聲影日記 API 正式串接
 - AI 分析服務
